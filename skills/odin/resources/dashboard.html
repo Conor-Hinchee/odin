@@ -562,6 +562,7 @@
     .project-card[data-status="active"] { border-top-color: var(--cyan); box-shadow: 0 0 26px -10px rgba(56, 189, 248, 0.25); }
     .project-card[data-status="awaiting_human"] { border-top-color: var(--gold); border-color: rgba(245, 158, 11, 0.45); box-shadow: 0 0 28px -8px rgba(245, 158, 11, 0.28); }
     .project-card[data-status="reject"] { border-top-color: var(--crimson); }
+    .project-card[data-status="on_hold"] { border-top-color: var(--violet); border-color: rgba(168, 85, 247, 0.42); opacity: 0.92; }
     .project-card[data-archived="true"] { opacity: 0.82; border-style: dashed; }
 
     .card-top {
@@ -572,7 +573,7 @@
       flex-wrap: wrap;
     }
 
-    .badge-done, .badge-active, .badge-awaiting_human, .badge-pending, .badge-reject, .badge-archived {
+    .badge-done, .badge-active, .badge-awaiting_human, .badge-pending, .badge-reject, .badge-archived, .badge-on_hold {
       display: inline-flex;
       align-items: center;
       gap: 0.3rem;
@@ -590,6 +591,8 @@
     .badge-pending { background: rgba(148, 163, 184, 0.14); color: var(--muted); border: 1px solid rgba(148, 163, 184, 0.28); }
     .badge-reject { background: rgba(244, 63, 94, 0.16); color: #fb7185; border: 1px solid rgba(244, 63, 94, 0.45); }
     .badge-archived { background: rgba(245, 158, 11, 0.15); color: var(--gold); border: 1px solid rgba(245, 158, 11, 0.4); }
+    .badge-on_hold { background: rgba(168, 85, 247, 0.16); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.45); }
+    html[data-theme="light"] .badge-on_hold { background: rgba(168, 85, 247, 0.14); color: #6b21a8; border-color: rgba(126, 34, 206, 0.45); }
 
     .workspace-pill {
       font-size: 0.72rem;
@@ -1239,6 +1242,10 @@
         <span class="kpi-value" id="kpi-reject" style="color:var(--gold);">0</span>
       </div>
       <div class="kpi-card">
+        <span class="kpi-label">⏸️ On Hold</span>
+        <span class="kpi-value" id="kpi-on-hold" style="color:var(--violet);">0</span>
+      </div>
+      <div class="kpi-card">
         <span class="kpi-label">📦 Archived Vault</span>
         <span class="kpi-value" id="kpi-archived" style="color:var(--gold);">0</span>
       </div>
@@ -1280,6 +1287,7 @@
         <button type="button" class="tab-btn" role="tab" data-filter="active_realm" aria-selected="true">🔥 Active Realm</button>
         <button type="button" class="tab-btn" role="tab" data-filter="awaiting_human" aria-selected="false">❓ Open Questions</button>
         <button type="button" class="tab-btn" role="tab" data-filter="in_progress" aria-selected="false">⚡ In Progress</button>
+        <button type="button" class="tab-btn" role="tab" data-filter="on_hold" aria-selected="false">⏸️ On Hold</button>
         <button type="button" class="tab-btn" role="tab" data-filter="done" aria-selected="false">✅ Completed</button>
         <button type="button" class="tab-btn" role="tab" data-filter="reject" aria-selected="false">🚨 Rejected</button>
         <button type="button" class="tab-btn" role="tab" data-filter="archived" aria-selected="false">📦 Archived</button>
@@ -1478,6 +1486,54 @@
   </dialog>
 
   <!-- Light-Dismiss Staging (:8789) Snapshot Dialog -->
+  <dialog id="hold-ticket-dialog" closedby="any" aria-labelledby="hold-ticket-dialog-title" style="max-width:560px;width:92vw;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;margin-bottom:0.75rem;">
+      <h3 id="hold-ticket-dialog-title" style="margin:0;color:var(--violet);">⏸️ Put Ticket On Hold</h3>
+      <button type="button" class="btn" id="close-hold-dialog-btn">✕ Close</button>
+    </div>
+    <p id="hold-ticket-subtitle" style="font-size:0.84rem;color:var(--muted);margin:0 0 0.75rem 0;"></p>
+    <input type="hidden" id="hold-ticket-id" />
+    <label for="hold-ticket-reason" style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:0.35rem;">Hold Reason (optional)</label>
+    <textarea id="hold-ticket-reason" rows="3" class="text-input" style="width:100%;margin-bottom:0.75rem;" placeholder="e.g. Waiting on team discussion before opening PR..."></textarea>
+    <label id="hold-ticket-retro-wrap" style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.82rem;margin-bottom:0.55rem;cursor:pointer;">
+      <input type="checkbox" id="hold-ticket-run-retro" style="margin-top:0.2rem;" />
+      <span><strong>Run Look-Back (Hlidskjalf) before parking</strong><br><span style="color:var(--muted);font-size:0.76rem;">Wakes the armed session with <code>pause_with_retro</code> to log a checkpoint + Mímir deltas before parking.</span></span>
+    </label>
+    <label id="hold-ticket-ports-wrap" style="display:none;align-items:flex-start;gap:0.5rem;font-size:0.82rem;margin-bottom:0.85rem;cursor:pointer;">
+      <input type="checkbox" id="hold-ticket-stop-ports" style="margin-top:0.2rem;" />
+      <span id="hold-ticket-ports-label"><strong>Stop live dev server ports</strong></span>
+    </label>
+    <div style="display:flex;justify-content:flex-end;gap:0.5rem;margin-top:0.75rem;">
+      <button type="button" class="btn" id="cancel-hold-dialog-btn">Cancel</button>
+      <button type="button" class="btn" id="confirm-hold-dialog-btn" style="border-color:rgba(168,85,247,0.6);background:rgba(168,85,247,0.2);color:var(--violet);font-weight:700;">⏸️ Confirm Put On Hold</button>
+    </div>
+  </dialog>
+
+  <dialog id="resume-ticket-dialog" closedby="any" aria-labelledby="resume-ticket-dialog-title" style="max-width:620px;width:92vw;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;margin-bottom:0.75rem;">
+      <h3 id="resume-ticket-dialog-title" style="margin:0;color:var(--emerald);">▶️ Resume Ticket from On Hold</h3>
+      <button type="button" class="btn" id="close-resume-dialog-btn">✕ Close</button>
+    </div>
+    <input type="hidden" id="resume-ticket-id" />
+    <div id="resume-ticket-form-wrap">
+      <p id="resume-ticket-subtitle" style="font-size:0.84rem;color:var(--muted);margin:0 0 0.75rem 0;"></p>
+      <label for="resume-ticket-notes" style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:0.35rem;">Team Decision / Resume Notes (optional)</label>
+      <textarea id="resume-ticket-notes" rows="3" class="text-input" style="width:100%;margin-bottom:0.85rem;" placeholder="e.g. Team aligned on approach; ready to proceed with PR..."></textarea>
+      <div style="display:flex;justify-content:flex-end;gap:0.5rem;">
+        <button type="button" class="btn" id="cancel-resume-dialog-btn">Cancel</button>
+        <button type="button" class="btn btn-emerald" id="confirm-resume-dialog-btn" style="font-weight:700;">▶️ Resume &amp; Copy Prompt</button>
+      </div>
+    </div>
+    <div id="resume-ticket-prompt-wrap" style="display:none;">
+      <p style="font-size:0.84rem;color:var(--emerald);margin:0 0 0.6rem 0;font-weight:600;">✅ Ticket resumed! The <code>/odin</code> resume prompt has been copied to your clipboard:</p>
+      <textarea id="resume-ticket-prompt-box" readonly style="width:100%;min-height:150px;background:#070b14;color:#38bdf8;border:1px solid #334155;border-radius:10px;padding:0.75rem;font-family:monospace;font-size:0.78rem;line-height:1.45;margin-bottom:0.85rem;"></textarea>
+      <div style="display:flex;justify-content:flex-end;gap:0.5rem;">
+        <button type="button" class="btn btn-cyan" id="copy-resume-prompt-btn" style="font-weight:700;">📋 Copy Resume Prompt</button>
+        <button type="button" class="btn" id="done-resume-dialog-btn">Done</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="staging-dialog" closedby="any" aria-labelledby="staging-dialog-title" style="max-width:680px;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:0.85rem;">
       <div>
@@ -1632,6 +1688,7 @@
         const unarchived = allProjects.filter(p => !p.archived);
         const activeCount = unarchived.filter(p => p.overallStatus === "active" || p.overallStatus === "pending").length;
         const awaitingCount = unarchived.filter(p => p.overallStatus === "awaiting_human").length;
+        const onHoldCount = unarchived.filter(p => p.overallStatus === "on_hold" || p.onHold).length;
         const doneCount = unarchived.filter(p => p.overallStatus === "done").length;
         const rejectCount = unarchived.filter(p => p.overallStatus === "reject" || p.overallStatus === "awaiting_human").length;
         const archivedCount = allProjects.filter(p => p.archived).length;
@@ -1639,6 +1696,8 @@
         document.getElementById("kpi-active").textContent = activeCount;
         document.getElementById("kpi-done").textContent = doneCount;
         document.getElementById("kpi-reject").textContent = rejectCount;
+        const kpiOnHold = document.getElementById("kpi-on-hold");
+        if (kpiOnHold) kpiOnHold.textContent = onHoldCount;
         document.getElementById("kpi-archived").textContent = archivedCount;
         document.getElementById("kpi-total").textContent = allProjects.length;
 
@@ -1730,14 +1789,15 @@
 
       function getProjectSortPriority(p) {
         if (typeof p.sortPriority === "number") return p.sortPriority;
-        if (p.archived) return 4;
+        if (p.archived) return 5;
         const overall = p.overallStatus || "pending";
+        if (p.onHold || overall === "on_hold") return 3;
         const human = p.humanStatus || "pending";
         const awaitingSignoff = Boolean(p.awaitingSignoff || (overall === "done" && human !== "done"));
         if (overall === "reject" || overall === "awaiting_human" || human === "reject" || p.awaitingHuman) return 0;
         if (overall === "active" || overall === "pending") return 1;
         if (awaitingSignoff) return 2;
-        if (overall === "done") return 3;
+        if (overall === "done") return 4;
         return 1;
       }
 
@@ -1773,15 +1833,16 @@
         const filtered = sortProjects(allProjects.filter(p => {
           if (activeWorkspace !== "all" && p.workspace !== activeWorkspace) return false;
           if (activeFilter === "active_realm" && p.archived) return false;
-          if (activeFilter === "in_progress" && (p.archived || (p.overallStatus !== "active" && p.overallStatus !== "pending" && p.overallStatus !== "awaiting_human" && !p.awaitingSignoff))) return false;
-          if (activeFilter === "awaiting_human" && (p.archived || (p.overallStatus !== "awaiting_human" && !p.awaitingHuman && !p.awaitingSignoff))) return false;
+          if (activeFilter === "on_hold" && (p.archived || !(p.overallStatus === "on_hold" || p.onHold))) return false;
+          if (activeFilter === "in_progress" && (p.archived || p.onHold || p.overallStatus === "on_hold" || (p.overallStatus !== "active" && p.overallStatus !== "pending" && p.overallStatus !== "awaiting_human" && !p.awaitingSignoff))) return false;
+          if (activeFilter === "awaiting_human" && (p.archived || p.onHold || p.overallStatus === "on_hold" || (p.overallStatus !== "awaiting_human" && !p.awaitingHuman && !p.awaitingSignoff))) return false;
           if (activeFilter === "done" && (p.archived || p.overallStatus !== "done")) return false;
           if (activeFilter === "reject" && (p.archived || p.overallStatus !== "reject")) return false;
           if (activeFilter === "archived" && !p.archived) return false;
 
           if (searchQuery) {
             const hay = (
-              p.title + " " + p.slug + " " + p.workspace + " " + (p.humanNote || "") + " " +
+              p.title + " " + p.slug + " " + p.workspace + " " + (p.humanNote || "") + " " + (p.holdReason || "") + " " +
               (p.branch || "") + " " + (p.worktreeShort || "") + " " + (p.appPort || "") + " " + (p.backendPort || "") + " " +
               (p.openQuestions || []).join(" ") + " " +
               Object.values(p.phases || {}).map(x => x.summary).join(" ")
@@ -1870,17 +1931,22 @@
         // grid briefly collapses; hold its height so the browser doesn't clamp the scroll.
         grid.style.minHeight = `${grid.offsetHeight}px`;
         grid.innerHTML = filtered.map(p => {
-          const isAwaitingSignoff = Boolean(p.awaitingSignoff || (p.overallStatus === "done" && p.humanStatus !== "done"));
-          const badgeClass = isAwaitingSignoff
-            ? "badge-awaiting_human"
-            : `badge-${p.overallStatus}`;
-          const badgeLabel = p.overallStatus === "awaiting_human"
-            ? "❓ OPEN QUESTIONS — AWAITING HUMAN"
+          const isOnHold = Boolean(p.onHold || p.overallStatus === "on_hold");
+          const isAwaitingSignoff = Boolean(!isOnHold && (p.awaitingSignoff || (p.overallStatus === "done" && p.humanStatus !== "done")));
+          const badgeClass = isOnHold
+            ? "badge-on_hold"
             : isAwaitingSignoff
-              ? "👑 AWAITING SIGN-OFF"
-              : (p.overallStatus === "done" && p.humanStatus === "done")
-                ? "✅ DONE & SIGNED OFF"
-                : p.overallStatus;
+              ? "badge-awaiting_human"
+              : `badge-${p.overallStatus}`;
+          const badgeLabel = isOnHold
+            ? "⏸️ ON HOLD"
+            : p.overallStatus === "awaiting_human"
+              ? "❓ OPEN QUESTIONS — AWAITING HUMAN"
+              : isAwaitingSignoff
+                ? "👑 AWAITING SIGN-OFF"
+                : (p.overallStatus === "done" && p.humanStatus === "done")
+                  ? "✅ DONE & SIGNED OFF"
+                  : p.overallStatus;
           const secondaryDoneBadge = isAwaitingSignoff
             ? `<span class="badge-done">✅ 4/4 AI PHASES</span>`
             : "";
@@ -2056,11 +2122,25 @@
               </details>`
             : "";
 
-          const showMarkDoneBtn = (p.overallStatus !== "done" || p.humanStatus !== "done");
+          const onHoldBannerHtml = isOnHold
+            ? `<div style="margin-top:0.65rem;padding:0.6rem 0.8rem;border-radius:10px;background:rgba(168,85,247,0.12);border:1px solid rgba(168,85,247,0.42);border-left:4px solid var(--violet);font-size:0.8rem;">
+                <strong style="color:var(--violet);">⏸️ On Hold${p.heldPhase ? ` (${escapeHtml(p.heldPhase)})` : ""}</strong>
+                <div style="color:var(--text);margin-top:0.15rem;">${escapeHtml(p.holdReason || "Parked on hold pending further discussion.")}</div>
+              </div>`
+            : "";
+
+          const showMarkDoneBtn = !isOnHold && (p.overallStatus !== "done" || p.humanStatus !== "done");
           const markDoneLabel = isAwaitingSignoff ? "✅ Sign Off & Mark Done" : "✅ Mark Done";
+          const holdOrResumeBtnHtml = p.archived
+            ? ""
+            : isOnHold
+              ? `<button type="button" class="btn btn-emerald" data-action="open-resume-modal" data-id="${escapeHtml(p.id)}" title="Resume this ticket from On Hold and copy /odin resume prompt">▶️ Resume</button>`
+              : (p.overallStatus !== "done" || p.humanStatus !== "done")
+                ? `<button type="button" class="btn" data-action="open-hold-modal" data-id="${escapeHtml(p.id)}" style="border-color:rgba(168,85,247,0.45);color:var(--violet);" title="Put ticket On Hold (stops watcher, keeps branch/worktree)">⏸️ Hold</button>`
+                : "";
 
           return `
-            <article class="project-card" data-status="${escapeHtml(isAwaitingSignoff ? "awaiting_human" : p.overallStatus)}" data-archived="${p.archived}">
+            <article class="project-card" data-status="${escapeHtml(isOnHold ? "on_hold" : isAwaitingSignoff ? "awaiting_human" : p.overallStatus)}" data-archived="${p.archived}">
               <div>
                 <div class="card-top">
                   <div style="display:flex;gap:0.4rem;align-items:center;flex-wrap:wrap;">
@@ -2077,6 +2157,7 @@
                   <div class="progress-fill" style="width:${p.progressPct}%"></div>
                 </div>
                 ${collisionBannerHtml}
+                ${onHoldBannerHtml}
                 ${openQuestionsBannerHtml}
                 ${rejectBannerHtml}
                 ${cardDeltaBannerHtml}
@@ -2089,6 +2170,7 @@
               <div class="card-actions">
                 <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
                   <a class="btn btn-cyan" href="${escapeHtml(projectHref)}">🚀 Open</a>
+                  ${holdOrResumeBtnHtml}
                   <button type="button" class="btn" data-action="open-update-modal" data-id="${escapeHtml(p.id)}">✏️ Update</button>
                   <button type="button" class="btn btn-crimson" data-action="quick-reject" data-id="${escapeHtml(p.id)}" title="Reject with a Human Validation note">🚨 Reject</button>
                   ${showMarkDoneBtn ? `<button type="button" class="btn btn-emerald" data-action="mark-all-done" data-id="${escapeHtml(p.id)}">${markDoneLabel}</button>` : ""}
@@ -2612,7 +2694,51 @@
         const proj = allProjects.find(p => p.id === id);
         if (!proj) return;
 
-        if (action === "stop-port") {
+        if (action === "open-hold-modal") {
+          const dlg = document.getElementById("hold-ticket-dialog");
+          if (dlg) {
+            document.getElementById("hold-ticket-id").value = id;
+            document.getElementById("hold-ticket-subtitle").textContent = `Parking "${proj.title}" (${proj.filename}). Your branch and worktree stay intact.`;
+            document.getElementById("hold-ticket-reason").value = "";
+            const armed = Boolean(proj.telemetry?.watcherArmed);
+            const retroCb = document.getElementById("hold-ticket-run-retro");
+            const retroWrap = document.getElementById("hold-ticket-retro-wrap");
+            if (retroCb && retroWrap) {
+              retroCb.checked = false;
+              retroCb.disabled = !armed;
+              retroWrap.style.opacity = armed ? "1" : "0.55";
+            }
+            const portsWrap = document.getElementById("hold-ticket-ports-wrap");
+            const portsCb = document.getElementById("hold-ticket-stop-ports");
+            const portsLabel = document.getElementById("hold-ticket-ports-label");
+            const livePorts = [];
+            if (proj.appPort && proj.appPortLive) livePorts.push(`app :${proj.appPort}`);
+            if (proj.backendPort && proj.backendPortLive) livePorts.push(`backend :${proj.backendPort}`);
+            if (portsWrap && portsCb && portsLabel) {
+              if (livePorts.length) {
+                portsWrap.style.display = "flex";
+                portsCb.checked = false;
+                portsLabel.innerHTML = `<strong>Stop live dev server ports</strong> (${livePorts.join(", ")})`;
+              } else {
+                portsWrap.style.display = "none";
+                portsCb.checked = false;
+              }
+            }
+            dlg.showModal();
+            document.getElementById("hold-ticket-reason")?.focus();
+          }
+        } else if (action === "open-resume-modal") {
+          const dlg = document.getElementById("resume-ticket-dialog");
+          if (dlg) {
+            document.getElementById("resume-ticket-id").value = id;
+            document.getElementById("resume-ticket-subtitle").textContent = `Resuming "${proj.title}"${proj.heldPhase ? ` at ${proj.heldPhase}` : ""}. Clears On Hold and copies a ready-to-paste /odin resume prompt.`;
+            document.getElementById("resume-ticket-notes").value = "";
+            document.getElementById("resume-ticket-form-wrap").style.display = "";
+            document.getElementById("resume-ticket-prompt-wrap").style.display = "none";
+            dlg.showModal();
+            document.getElementById("resume-ticket-notes")?.focus();
+          }
+        } else if (action === "stop-port") {
           const port = Number(btn.getAttribute("data-port"));
           postAction({ action: "stop_port", port }, "⏹ Port Stopped", `Terminated dev server on port :${port}.`, "phase");
         } else if (action === "prune-worktree") {
@@ -2835,6 +2961,107 @@
       document.getElementById("search-input")?.addEventListener("input", (e) => {
         searchQuery = e.target.value.trim().toLowerCase();
         renderProjects(true);
+      });
+
+      document.getElementById("close-hold-dialog-btn")?.addEventListener("click", () => {
+        document.getElementById("hold-ticket-dialog")?.close();
+      });
+      document.getElementById("cancel-hold-dialog-btn")?.addEventListener("click", () => {
+        document.getElementById("hold-ticket-dialog")?.close();
+      });
+      document.getElementById("confirm-hold-dialog-btn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        const id = document.getElementById("hold-ticket-id")?.value || "";
+        const reason = (document.getElementById("hold-ticket-reason")?.value || "").trim();
+        const runRetro = Boolean(document.getElementById("hold-ticket-run-retro")?.checked);
+        const stopPorts = Boolean(document.getElementById("hold-ticket-stop-ports")?.checked);
+        if (!id) return;
+        const orig = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = runRetro ? "⏳ Requesting Look-Back..." : "⏳ Putting On Hold...";
+        try {
+          const res = await fetch(`${API_BASE}/api/projects/action`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "hold_ticket", id, reason, runRetro, stopPorts })
+          });
+          const data = await res.json();
+          if (!data.ok) throw new Error(data.error || "Failed to put ticket on hold");
+          document.getElementById("hold-ticket-dialog")?.close();
+          if (Array.isArray(data.projects)) {
+            allProjects = data.projects;
+            updateKpis();
+            renderProjects(true);
+          }
+          notifyUser(
+            runRetro && data.mode === "pause_with_retro" ? "👁️ Look-Back & Hold Requested" : "⏸️ Ticket Put On Hold",
+            runRetro && data.mode === "pause_with_retro"
+              ? "Woke armed agent to run Hlidskjalf checkpoint before parking."
+              : (reason || "Ticket parked On Hold."),
+            "phase"
+          );
+        } catch (err) {
+          alert("Hold Ticket Error: " + (err.message || err));
+        } finally {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      });
+
+      document.getElementById("close-resume-dialog-btn")?.addEventListener("click", () => {
+        document.getElementById("resume-ticket-dialog")?.close();
+      });
+      document.getElementById("cancel-resume-dialog-btn")?.addEventListener("click", () => {
+        document.getElementById("resume-ticket-dialog")?.close();
+      });
+      document.getElementById("done-resume-dialog-btn")?.addEventListener("click", () => {
+        document.getElementById("resume-ticket-dialog")?.close();
+      });
+      document.getElementById("confirm-resume-dialog-btn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        const id = document.getElementById("resume-ticket-id")?.value || "";
+        const notes = (document.getElementById("resume-ticket-notes")?.value || "").trim();
+        if (!id) return;
+        const orig = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "⏳ Resuming...";
+        try {
+          const res = await fetch(`${API_BASE}/api/projects/action`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "resume_ticket", id, notes })
+          });
+          const data = await res.json();
+          if (!data.ok) throw new Error(data.error || "Failed to resume ticket");
+          if (Array.isArray(data.projects)) {
+            allProjects = data.projects;
+            updateKpis();
+            renderProjects(true);
+          }
+          const promptBox = document.getElementById("resume-ticket-prompt-box");
+          if (promptBox) promptBox.value = data.resumePrompt || "";
+          if (data.resumePrompt && navigator.clipboard) {
+            try { await navigator.clipboard.writeText(data.resumePrompt); } catch (_) {}
+          }
+          document.getElementById("resume-ticket-form-wrap").style.display = "none";
+          document.getElementById("resume-ticket-prompt-wrap").style.display = "";
+          notifyUser("▶️ Ticket Resumed", "On Hold cleared and /odin resume prompt copied to clipboard.", "phase");
+        } catch (err) {
+          alert("Resume Ticket Error: " + (err.message || err));
+        } finally {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      });
+      document.getElementById("copy-resume-prompt-btn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        const promptBox = document.getElementById("resume-ticket-prompt-box");
+        if (promptBox && navigator.clipboard) {
+          await navigator.clipboard.writeText(promptBox.value || "");
+          const orig = btn.textContent;
+          btn.textContent = "✅ Copied!";
+          setTimeout(() => { btn.textContent = orig; }, 1800);
+        }
       });
 
       document.getElementById("archive-done-btn")?.addEventListener("click", () => {

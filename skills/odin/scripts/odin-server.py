@@ -438,7 +438,15 @@ def get_session_telemetry(
         and not is_archived
     )
 
-    if paused:
+    body_on_hold_m = re.search(r'<body\b[^>]*\bdata-on-hold=["\']true["\']', content, re.IGNORECASE)
+    is_on_hold = bool(body_on_hold_m) and not is_archived
+    hold_reason_m = re.search(r'<body\b[^>]*\bdata-hold-reason=["\']([^"\']*)["\']', content, re.IGNORECASE) if is_on_hold else None
+    hold_reason = html_lib.unescape(hold_reason_m.group(1)).strip() if hold_reason_m else ""
+
+    if is_on_hold:
+        agent_state = "on_hold"
+        status_label = "⏸️ TICKET ON HOLD"
+    elif paused:
         agent_state = "paused"
         status_label = "⏸️ WATCHERS PAUSED"
     elif watcher_armed:
@@ -466,6 +474,8 @@ def get_session_telemetry(
     return {
         "ok": True,
         "slug": slug,
+        "onHold": is_on_hold,
+        "holdReason": hold_reason,
         "paused": paused,
         "watcherArmed": watcher_armed,
         "watcherPhase": watcher_phase,
@@ -712,6 +722,7 @@ def extract_iteration_ledger_summary(content: str) -> dict:
                 "pendingDeltaCount": pending,
                 "harnessDeltas": deltas,
                 "currentPhases": cur_phases,
+                "hold": ledger.get("hold") if isinstance(ledger.get("hold"), dict) else None,
             }
         except Exception:
             pass
@@ -728,6 +739,7 @@ def extract_iteration_ledger_summary(content: str) -> dict:
         "deltaCount": 0,
         "pendingDeltaCount": 0,
         "harnessDeltas": [],
+        "hold": None,
     }
 
 
@@ -752,7 +764,7 @@ def parse_project_file(filepath: str, listeners: dict[int, dict]) -> dict:
     title_match = re.search(r"<title[^>]*>([\s\S]*?)</title>", content, re.IGNORECASE)
     raw_title = strip_tags(title_match.group(1)) if title_match else slug
     clean_title = re.sub(
-        r"^(?:✅\s*\[DONE\]\s*|👑\s*\[AWAITING SIGN-OFF\]\s*|⚡\s*\[ACTIVE\]\s*|❓\s*\[OPEN QUESTIONS\]\s*|🚨\s*\[REJECT\]\s*|⏳\s*)?"
+        r"^(?:⏸️\s*\[ON HOLD\]\s*|✅\s*\[DONE\]\s*|👑\s*\[AWAITING SIGN-OFF\]\s*|⚡\s*\[ACTIVE\]\s*|❓\s*\[OPEN QUESTIONS\]\s*|🚨\s*\[REJECT\]\s*|⏳\s*)?"
         r"(?:⚡\s*)?(?:Odin\s+Command\s+Center|Odin\s+State\s+Tracker|ODIN\s+ALLFATHER|ODIN\s*//)\s*[—\-:]?\s*",
         "",
         raw_title,
@@ -829,7 +841,30 @@ def parse_project_file(filepath: str, listeners: dict[int, dict]) -> dict:
             statuses = [phases[k]["status"] for k, _ in PHASE_IDS]
             ai_statuses = [phases[k]["status"] for k in ai_phase_keys]
 
-    if "reject" in statuses:
+    hold_obj = ledger_info.get("hold") if isinstance(ledger_info.get("hold"), dict) else None
+    body_hold = bool(re.search(r'<body\b[^>]*\bdata-on-hold=["\']true["\']', content, re.IGNORECASE))
+    on_hold = bool((hold_obj.get("active") if hold_obj is not None else body_hold) and not archived)
+    hold_reason = ""
+    held_at = ""
+    held_phase = ""
+    if on_hold:
+        if hold_obj:
+            hold_reason = str(hold_obj.get("reason") or "")
+            held_at = str(hold_obj.get("held_at") or "")
+            held_phase = str(hold_obj.get("held_phase") or "")
+        if not hold_reason:
+            m_hr = re.search(r'<body\b[^>]*\bdata-hold-reason=["\']([^"\']*)["\']', content, re.IGNORECASE)
+            hold_reason = html_lib.unescape(m_hr.group(1)).strip() if m_hr else ""
+        if not held_at:
+            m_ha = re.search(r'<body\b[^>]*\bdata-held-at=["\']([^"\']*)["\']', content, re.IGNORECASE)
+            held_at = html_lib.unescape(m_ha.group(1)).strip() if m_ha else ""
+        if not held_phase:
+            m_hp = re.search(r'<body\b[^>]*\bdata-held-phase=["\']([^"\']*)["\']', content, re.IGNORECASE)
+            held_phase = html_lib.unescape(m_hp.group(1)).strip() if m_hp else ""
+
+    if on_hold:
+        overall = "on_hold"
+    elif "reject" in statuses:
         overall = "reject"
     elif "awaiting_human" in ai_statuses:
         overall = "awaiting_human"
@@ -858,6 +893,10 @@ def parse_project_file(filepath: str, listeners: dict[int, dict]) -> dict:
         "title": clean_title,
         "workspace": workspace,
         "archived": archived,
+        "onHold": on_hold,
+        "holdReason": hold_reason,
+        "heldAt": held_at,
+        "heldPhase": held_phase,
         "overallStatus": overall,
         "doneCount": done_count,
         "progressPct": int(round((done_count / 4.0) * 100)),
@@ -868,7 +907,7 @@ def parse_project_file(filepath: str, listeners: dict[int, dict]) -> dict:
         "telemetry": telemetry,
         "stagingLive": telemetry.get("stagingLive", False),
         "awaitingHuman": overall == "awaiting_human",
-        "awaitingSignoff": bool(is_finished and phases["human-validation"]["status"] in ("awaiting_human", "pending", "active")),
+        "awaitingSignoff": bool((not on_hold) and is_finished and phases["human-validation"]["status"] in ("awaiting_human", "pending", "active")),
         "openQuestions": ag_questions["openQuestions"] if overall == "awaiting_human" else [],
         "planFile": ag_questions["planFile"],
         "currentIteration": ledger_info["currentIteration"],
@@ -900,16 +939,19 @@ def parse_project_file(filepath: str, listeners: dict[int, dict]) -> dict:
 
 def _project_sort_priority(p: dict) -> int:
     """
-    Return status priority tier so open/in-flight projects always sort before completed & archived projects:
+    Return status priority tier so open/in-flight projects always sort before on-hold, completed & archived projects:
       0 = Open & Action Required (reject, awaiting_human / openQuestions)
       1 = Open & In-Progress (active, pending AI phases)
       2 = Open & Awaiting Sign-Off (4/4 AI phases done, humanStatus != 'done')
-      3 = Completed & Signed Off (overallStatus == 'done' and humanStatus == 'done', unarchived)
-      4 = Archived Vault (archived == True)
+      3 = On Hold / Paused (onHold == True or overallStatus == 'on_hold', unarchived)
+      4 = Completed & Signed Off (overallStatus == 'done' and humanStatus == 'done', unarchived)
+      5 = Archived Vault (archived == True)
     """
     if p.get("archived"):
-        return 4
+        return 5
     overall = p.get("overallStatus", "pending")
+    if p.get("onHold") or overall == "on_hold":
+        return 3
     human = p.get("humanStatus", "pending")
     awaiting_signoff = bool(p.get("awaitingSignoff") or (overall == "done" and human != "done"))
     if overall in ("reject", "awaiting_human") or human == "reject" or p.get("awaitingHuman"):
@@ -919,7 +961,7 @@ def _project_sort_priority(p: dict) -> int:
     if awaiting_signoff:
         return 2
     if overall == "done":
-        return 3
+        return 4
     return 1
 
 
@@ -961,27 +1003,41 @@ def discover_projects(force: bool = False) -> list:
                 if info:
                     projects.append(info)
 
-        # Detect port or worktree collisions across active (unarchived, non-done) projects
+        # Detect port or worktree collisions across active (unarchived, non-done) projects.
+        # On Hold tickets are excluded from collision warnings unless their dev server ports are still live.
         in_flight = [
             p
             for p in projects
-            if not p["archived"] and p["overallStatus"] in ("active", "awaiting_human", "reject", "pending")
+            if not p["archived"]
+            and (
+                p["overallStatus"] in ("active", "awaiting_human", "reject", "pending")
+                or (p["overallStatus"] == "on_hold" and (p.get("appPortLive") or p.get("backendPortLive")))
+            )
         ]
         for i, p1 in enumerate(in_flight):
             warnings = []
             for j, p2 in enumerate(in_flight):
                 if i == j:
                     continue
+                either_on_hold = p1["overallStatus"] == "on_hold" or p2["overallStatus"] == "on_hold"
                 if p1["appPort"] and p1["appPort"] == p2["appPort"]:
-                    warnings.append(f"Port :{p1['appPort']} also claimed by {p2['slug']}")
-                if p1["worktree"] and p1["worktree"] == p2["worktree"] and p1["branch"] and p2["branch"] and p1["branch"] != p2["branch"]:
+                    if not either_on_hold or p1.get("appPortLive") or p2.get("appPortLive"):
+                        warnings.append(f"Port :{p1['appPort']} also claimed by {p2['slug']}")
+                if (
+                    not either_on_hold
+                    and p1["worktree"]
+                    and p1["worktree"] == p2["worktree"]
+                    and p1["branch"]
+                    and p2["branch"]
+                    and p1["branch"] != p2["branch"]
+                ):
                     warnings.append(f"Worktree {p1['worktreeShort']} shared with {p2['slug']} ({p2['branch']})")
             if warnings:
                 p1["collisionWarning"] = " • ".join(warnings)
 
         for p in projects:
             p["sortPriority"] = _project_sort_priority(p)
-            p["isOpen"] = p["sortPriority"] < 3
+            p["isOpen"] = p["sortPriority"] < 4
 
         projects.sort(key=lambda p: (p["sortPriority"], -float(p.get("mtime") or 0.0)))
         _PROJECTS_CACHE["ts"] = time.time()
@@ -2219,6 +2275,53 @@ class OdinHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     "wakeupFile": str(wf),
                     "projects": discover_projects(),
                 })
+
+            if action == "hold_ticket":
+                mod = _get_odin_state_module()
+                if not mod or not hasattr(mod, "hold_ticket"):
+                    return self.send_json({"ok": False, "error": "odin-state hold_ticket helper unavailable"}, 500)
+                reason = (body.get("reason") or "").strip()
+                run_retro = bool(body.get("runRetro"))
+                stop_ports = bool(body.get("stopPorts"))
+                phase_override = (body.get("phase") or "").strip()
+
+                if run_retro and hasattr(mod, "is_watcher_armed_for_file") and mod.is_watcher_armed_for_file(filepath):
+                    wf = mod.write_wakeup_event(
+                        filepath,
+                        decision="pause_with_retro",
+                        phase=phase_override or "hlidskjalf-judge",
+                        notes=reason,
+                        extra={"stopPorts": stop_ports, "holdReason": reason},
+                    )
+                    return self.send_json({
+                        "ok": True,
+                        "mode": "pause_with_retro",
+                        "decision": "pause_with_retro",
+                        "wakeupFile": str(wf),
+                        "projects": discover_projects(force=True),
+                    })
+
+                with mod.state_file_lock(filepath):
+                    res = mod.hold_ticket(
+                        filepath,
+                        reason=reason,
+                        stop_ports=stop_ports,
+                        phase=phase_override,
+                        retro_requested=run_retro,
+                    )
+                res["mode"] = "immediate"
+                res["projects"] = discover_projects(force=True)
+                return self.send_json(res)
+
+            if action == "resume_ticket":
+                mod = _get_odin_state_module()
+                if not mod or not hasattr(mod, "resume_ticket"):
+                    return self.send_json({"ok": False, "error": "odin-state resume_ticket helper unavailable"}, 500)
+                notes = (body.get("notes") or "").strip()
+                with mod.state_file_lock(filepath):
+                    res = mod.resume_ticket(filepath, notes=notes)
+                res["projects"] = discover_projects(force=True)
+                return self.send_json(res)
 
             if action == "archive":
                 cleanup_notes = []
