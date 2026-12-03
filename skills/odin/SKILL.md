@@ -87,7 +87,17 @@ python3 "$ODIN/odin-state.py" wait-for-human \
   --session-id "<session id>"
 ```
 
-The dashboard then shows **🟢 PARTNER TURN**. When the human clicks Save & Launch Phase 2, Ask Huginn to Revise, Approve Code Diff & Open PR, Request Code Changes, or Sign Off / Reject, the watcher prints a wakeup JSON (`decision`, `notes`, `selectedSkills`) and exits. Claude Code and Antigravity re-invoke you when a background command exits, so the session resumes without copy-pasting. If `selectedSkills` lists skills (for example `/code-review`), invoke them at the start of the resumed turn. If the user answers in chat instead, stop the watcher with `python3 "$ODIN/odin-state.py" stop-watcher --file "odin-states/<task-slug>.html"`.
+The dashboard then shows **🟢 PARTNER TURN**. When the human clicks Save & Launch Phase 2, Ask Huginn to Revise, Approve Code Diff & Open PR, Request Code Changes, Sign Off / Reject, or Hold Ticket (with Look-Back), the watcher prints a wakeup JSON (`decision`, `notes`, `selectedSkills`) and exits. Claude Code and Antigravity re-invoke you when a background command exits, so the session resumes without copy-pasting. If `selectedSkills` lists skills (for example `/code-review`), invoke them at the start of the resumed turn. If the user answers in chat instead, stop the watcher with `python3 "$ODIN/odin-state.py" stop-watcher --file "odin-states/<task-slug>.html"`.
+
+### Putting a ticket On Hold (`hold` / `resume` / `pause_with_retro`)
+
+When an in-flight ticket needs to pause (for example, code is committed on a branch while the team discusses next steps):
+- **Immediate hold (UI or CLI):** Clicking **⏸️ Hold** on a dashboard card or **⏸️ Hold Ticket** in the ticket's top bar (or running `python3 "$ODIN/odin-state.py" hold --file "odin-states/<task-slug>.html" --reason "..." [--stop-ports]`) stops the armed watcher, keeps the git branch and worktree intact, optionally stops live dev server ports, preserves every phase's status, and moves the ticket into the **⏸️ On Hold** state (`overallStatus: "on_hold"`, visible in Active Realm below active/in-progress tickets and in the **⏸️ On Hold** tab; excluded from port/worktree collision warnings unless ports stay live).
+- **Hold with Hlidskjalf Look-Back (`pause_with_retro`):** If the human checks **Run Look-Back (Hlidskjalf) before parking** while a watcher is armed, the watcher wakes you with `"decision": "pause_with_retro"` (plus `holdReason` and `stopPorts`). When you receive `pause_with_retro`:
+  1. Run `python3 "$ODIN/odin-state.py" friction-scan --file "odin-states/<task-slug>.html"`.
+  2. Log an **On-Hold Checkpoint** summary into `#hlidskjalf-judge` (`log --phase hlidskjalf --kind step --text "⏸️ On-Hold Checkpoint: ..."`) and record any reusable `propose-delta` proposals — **do NOT mark `#hlidskjalf-judge` as `done`** (so the full Phase 4 retrospective still runs when the ticket later finishes; deltas proposed during the checkpoint are immediately visible in Mímir Harness Audit while On Hold).
+  3. Finalize parking with `python3 "$ODIN/odin-state.py" hold --file "odin-states/<task-slug>.html" --reason "<holdReason>"` (adding `--stop-ports` if `stopPorts` is true) and end your turn cleanly without re-arming the watcher.
+- **Resuming:** Clicking **▶️ Resume** opens a modal for optional team-decision notes, clears the On Hold state back to the preserved phase, logs the resume event, and copies a ready-to-paste `/odin` resume prompt (referencing the state file, branch, worktree, preserved phase, and notes) for a fresh session. You can also run `python3 "$ODIN/odin-state.py" resume --file "odin-states/<task-slug>.html" --notes "..."` from the CLI.
 
 ---
 

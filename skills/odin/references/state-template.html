@@ -292,7 +292,7 @@
     }
 
     /* Status Badges */
-    .badge-done, .badge-active, .badge-pending, .badge-reject, .badge-awaiting_human {
+    .badge-done, .badge-active, .badge-pending, .badge-reject, .badge-awaiting_human, .badge-on_hold {
       display: inline-flex;
       align-items: center;
       gap: 0.35rem;
@@ -309,11 +309,13 @@
     .badge-awaiting_human { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.55); }
     .badge-pending { background: rgba(148, 163, 184, 0.14); color: var(--muted); border: 1px solid rgba(148, 163, 184, 0.28); }
     .badge-reject { background: rgba(244, 63, 94, 0.16); color: #fb7185; border: 1px solid rgba(244, 63, 94, 0.45); }
+    .badge-on_hold { background: rgba(168, 85, 247, 0.16); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.45); }
 
     html[data-theme="light"] .badge-done { background: rgba(16, 185, 129, 0.14); color: #065f46; border-color: rgba(5, 150, 105, 0.45); }
     html[data-theme="light"] .badge-active { background: rgba(14, 165, 233, 0.14); color: #075985; border-color: rgba(2, 132, 199, 0.45); }
     html[data-theme="light"] .badge-awaiting_human { background: rgba(245, 158, 11, 0.18); color: #92400e; border-color: rgba(217, 119, 6, 0.55); }
     html[data-theme="light"] .badge-reject { background: rgba(244, 63, 94, 0.14); color: #9f1239; border-color: rgba(225, 29, 72, 0.45); }
+    html[data-theme="light"] .badge-on_hold { background: rgba(168, 85, 247, 0.14); color: #6b21a8; border-color: rgba(126, 34, 206, 0.45); }
 
     .open-questions-box {
       background: rgba(245, 158, 11, 0.10);
@@ -709,8 +711,8 @@
       }
 
       function updateFaviconAndTitle(overallStatus) {
-        const colors = { done: "%2310b981", awaiting_signoff: "%23f59e0b", active: "%2338bdf8", awaiting_human: "%23f59e0b", reject: "%23f43f5e", pending: "%2394a3b8" };
-        const prefixes = { done: "✅ [DONE] ", awaiting_signoff: "👑 [AWAITING SIGN-OFF] ", active: "⚡ [ACTIVE] ", awaiting_human: "❓ [OPEN QUESTIONS] ", reject: "🚨 [REJECT] ", pending: "⏳ " };
+        const colors = { on_hold: "%23a855f7", done: "%2310b981", awaiting_signoff: "%23f59e0b", active: "%2338bdf8", awaiting_human: "%23f59e0b", reject: "%23f43f5e", pending: "%2394a3b8" };
+        const prefixes = { on_hold: "⏸️ [ON HOLD] ", done: "✅ [DONE] ", awaiting_signoff: "👑 [AWAITING SIGN-OFF] ", active: "⚡ [ACTIVE] ", awaiting_human: "❓ [OPEN QUESTIONS] ", reject: "🚨 [REJECT] ", pending: "⏳ " };
         const orbColor = colors[overallStatus] || colors.active;
         const link = document.getElementById("odin-favicon");
         if (link) {
@@ -777,7 +779,8 @@
         const aiStatuses = aiPhaseIds.map(id => current[id]?.status || "pending");
         const humanStatus = current["human-validation"]?.status || "pending";
         const allStatuses = [...aiStatuses, humanStatus];
-        if (allStatuses.includes("reject")) overall = "reject";
+        if (document.body?.getAttribute("data-on-hold") === "true") overall = "on_hold";
+        else if (allStatuses.includes("reject")) overall = "reject";
         else if (aiStatuses.includes("awaiting_human")) overall = "awaiting_human";
         else if (aiStatuses.every(s => s === "done")) overall = (humanStatus === "done" ? "done" : "awaiting_signoff");
         else if (aiStatuses.includes("active") || aiStatuses.includes("done")) overall = "active";

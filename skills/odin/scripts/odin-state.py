@@ -436,33 +436,42 @@ ODIN_TOP_BANNER_SCRIPT = """  <script id="odin-top-banner-actions">
           badgeEl.style.background = "";
           badgeEl.style.color = "";
           badgeEl.style.borderColor = "";
-          if (t.paused) {
+          if (t.onHold) {
+            badgeEl.className = "badge-on_hold";
+            badgeEl.style.background = "rgba(168,85,247,0.18)";
+            badgeEl.style.color = "var(--violet)";
+            badgeEl.style.borderColor = "rgba(168,85,247,0.55)";
+            badgeEl.textContent = "⏸️ TICKET ON HOLD";
+            if (pauseBtn) pauseBtn.textContent = t.paused ? "▶️ Resume All Watchers" : "⏸️ Pause All Watchers";
+          } else if (t.paused) {
             badgeEl.className = "badge-pending";
             badgeEl.textContent = "⏸️ WATCHERS PAUSED";
-            if (pauseBtn) pauseBtn.textContent = "▶️ Resume Watcher";
+            if (pauseBtn) pauseBtn.textContent = "▶️ Resume All Watchers";
           } else if (t.watcherArmed) {
             badgeEl.className = "badge-done";
             badgeEl.style.background = "rgba(16,185,129,0.22)";
             badgeEl.style.color = "var(--emerald)";
             badgeEl.style.borderColor = "rgba(16,185,129,0.65)";
             badgeEl.textContent = "🟢 PARTNER TURN (Armed & Listening in Odin)";
-            if (pauseBtn) pauseBtn.textContent = "⏸️ Pause Watcher";
+            if (pauseBtn) pauseBtn.textContent = "⏸️ Pause All Watchers";
           } else if (t.agentState === "executing") {
             badgeEl.className = "badge-active";
             badgeEl.textContent = `⚡ AGENT EXECUTING${t.lastToolName ? ` (${t.lastToolName})` : ""}`;
-            if (pauseBtn) pauseBtn.textContent = "⏸️ Pause Watcher";
+            if (pauseBtn) pauseBtn.textContent = "⏸️ Pause All Watchers";
           } else if (t.agentState === "awaiting_human") {
             badgeEl.className = "badge-awaiting_human";
             badgeEl.textContent = "🟡 YOUR TURN IN ODIN (Click Save/Approve to Wake)";
-            if (pauseBtn) pauseBtn.textContent = "⏸️ Pause Watcher";
+            if (pauseBtn) pauseBtn.textContent = "⏸️ Pause All Watchers";
           } else if (t.agentState === "done") {
             badgeEl.className = "badge-done";
             badgeEl.textContent = "✅ ALL PHASES COMPLETE";
-            if (pauseBtn) pauseBtn.textContent = "⏸️ Pause Watcher";
+            if (pauseBtn) pauseBtn.textContent = "⏸️ Pause All Watchers";
           } else {
             badgeEl.className = "badge-active";
             badgeEl.textContent = t.statusLabel || "🛰️ TELEMETRY ONLINE";
+            if (pauseBtn) pauseBtn.textContent = "⏸️ Pause All Watchers";
           }
+          window.__odinLastTelemetry = t;
 
           const parts = [];
           if (t.sessionIdShort) parts.push(`Session <code>${t.sessionIdShort}</code>`);
@@ -731,6 +740,134 @@ ODIN_TOP_BANNER_SCRIPT = """  <script id="odin-top-banner-actions">
               alert("Pause Toggle Error: " + (err.message || err));
             } finally {
               topActionBtn.disabled = false;
+            }
+            return;
+          }
+
+          if (act === "open-hold-modal") {
+            const dialog = document.getElementById("odin-hold-dialog");
+            if (dialog) {
+              const t = window.__odinLastTelemetry || {};
+              const retroWrap = document.getElementById("odin-hold-retro-wrap");
+              const retroCb = document.getElementById("odin-hold-run-retro");
+              if (retroWrap && retroCb) {
+                const armed = Boolean(t.watcherArmed);
+                retroCb.disabled = !armed;
+                if (!armed) retroCb.checked = false;
+                retroWrap.style.opacity = armed ? "1" : "0.55";
+                retroWrap.title = armed
+                  ? "Wake the armed agent to run friction-scan & log an On-Hold Hlidskjalf checkpoint before parking"
+                  : "No live watcher is armed on this ticket";
+              }
+              setupDialogLightDismiss(dialog);
+              dialog.showModal();
+              document.getElementById("odin-hold-reason-input")?.focus();
+            }
+            return;
+          }
+
+          if (act === "close-hold-modal") {
+            document.getElementById("odin-hold-dialog")?.close();
+            return;
+          }
+
+          if (act === "confirm-hold-ticket") {
+            const reason = (document.getElementById("odin-hold-reason-input")?.value || "").trim();
+            const runRetro = Boolean(document.getElementById("odin-hold-run-retro")?.checked);
+            const stopPorts = Boolean(document.getElementById("odin-hold-stop-ports")?.checked);
+            const origLabel = topActionBtn.textContent;
+            topActionBtn.disabled = true;
+            topActionBtn.textContent = runRetro ? "⏳ Requesting Look-Back & Hold..." : "⏳ Putting On Hold...";
+            try {
+              const res = await fetch(`${API_BASE}/api/projects/action`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "hold_ticket",
+                  id: relId,
+                  reason,
+                  runRetro,
+                  stopPorts
+                })
+              });
+              const data = await res.json();
+              if (!data.ok) throw new Error(data.error || "Failed to put ticket on hold");
+              document.getElementById("odin-hold-dialog")?.close();
+              setTimeout(() => location.reload(), 300);
+            } catch (err) {
+              alert("Hold Ticket Error: " + (err.message || err));
+              topActionBtn.textContent = origLabel;
+              topActionBtn.disabled = false;
+            }
+            return;
+          }
+
+          if (act === "open-resume-modal") {
+            const dialog = document.getElementById("odin-resume-dialog");
+            if (dialog) {
+              const promptWrap = document.getElementById("odin-resume-prompt-wrap");
+              const formWrap = document.getElementById("odin-resume-form-wrap");
+              if (promptWrap) promptWrap.style.display = "none";
+              if (formWrap) formWrap.style.display = "";
+              setupDialogLightDismiss(dialog);
+              dialog.showModal();
+              document.getElementById("odin-resume-notes-input")?.focus();
+            }
+            return;
+          }
+
+          if (act === "close-resume-modal") {
+            const dialog = document.getElementById("odin-resume-dialog");
+            const wasResumed = dialog?.getAttribute("data-resumed") === "true";
+            dialog?.close();
+            if (wasResumed) location.reload();
+            return;
+          }
+
+          if (act === "confirm-resume-ticket") {
+            const notes = (document.getElementById("odin-resume-notes-input")?.value || "").trim();
+            const origLabel = topActionBtn.textContent;
+            topActionBtn.disabled = true;
+            topActionBtn.textContent = "⏳ Resuming...";
+            try {
+              const res = await fetch(`${API_BASE}/api/projects/action`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "resume_ticket",
+                  id: relId,
+                  notes
+                })
+              });
+              const data = await res.json();
+              if (!data.ok) throw new Error(data.error || "Failed to resume ticket");
+              const dialog = document.getElementById("odin-resume-dialog");
+              const promptBox = document.getElementById("odin-resume-prompt-box");
+              const promptWrap = document.getElementById("odin-resume-prompt-wrap");
+              const formWrap = document.getElementById("odin-resume-form-wrap");
+              if (dialog) dialog.setAttribute("data-resumed", "true");
+              if (promptBox) promptBox.value = data.resumePrompt || "";
+              if (data.resumePrompt && navigator.clipboard) {
+                try { await navigator.clipboard.writeText(data.resumePrompt); } catch (_) {}
+              }
+              if (formWrap) formWrap.style.display = "none";
+              if (promptWrap) promptWrap.style.display = "";
+            } catch (err) {
+              alert("Resume Ticket Error: " + (err.message || err));
+            } finally {
+              topActionBtn.textContent = origLabel;
+              topActionBtn.disabled = false;
+            }
+            return;
+          }
+
+          if (act === "copy-resume-prompt") {
+            const promptBox = document.getElementById("odin-resume-prompt-box");
+            if (promptBox && navigator.clipboard) {
+              await navigator.clipboard.writeText(promptBox.value || "");
+              const orig = topActionBtn.textContent;
+              topActionBtn.textContent = "✅ Resume Prompt Copied!";
+              setTimeout(() => { topActionBtn.textContent = orig; }, 1800);
             }
             return;
           }
@@ -2694,15 +2831,24 @@ def sync_top_banners_in_html(content: str, ledger: dict, telemetry: dict | None 
     selected_skills = ledger.get("selected_skills") if isinstance(ledger.get("selected_skills"), list) else []
     partner_notes_saved = str(ledger.get("partner_notes") or "")
 
+    hold_info = get_ticket_hold_state(content, ledger)
+    is_on_hold = bool(hold_info.get("active"))
+
     # Pre-compute initial live telemetry badge & detail so poll/SSR responses never flash "CONNECTING..."
     t_info = telemetry or {}
     t_badge_cls = "badge-active"
     t_badge_style = "font-size:0.74rem;"
-    t_pause_label = "⏸️ Pause Watcher"
-    if t_info.get("paused"):
+    t_pause_label = "⏸️ Pause All Watchers"
+    if is_on_hold:
+        t_badge_cls = "badge-on_hold"
+        t_badge_style = "font-size:0.74rem;background:rgba(168,85,247,0.18);color:var(--violet);border-color:rgba(168,85,247,0.55);"
+        t_badge_text = "⏸️ TICKET ON HOLD"
+        if t_info.get("paused"):
+            t_pause_label = "▶️ Resume All Watchers"
+    elif t_info.get("paused"):
         t_badge_cls = "badge-pending"
         t_badge_text = "⏸️ WATCHERS PAUSED"
-        t_pause_label = "▶️ Resume Watcher"
+        t_pause_label = "▶️ Resume All Watchers"
     elif t_info.get("watcherArmed"):
         t_badge_cls = "badge-done"
         t_badge_style = "font-size:0.74rem;background:rgba(16,185,129,0.22);color:var(--emerald);border-color:rgba(16,185,129,0.65);"
@@ -2729,9 +2875,29 @@ def sync_top_banners_in_html(content: str, ledger: dict, telemetry: dict | None 
         t_parts.append(f"Last activity: {html_mod.escape(str(t_info['lastActivityAgo']))}")
     t_detail_html = " &bull; ".join(t_parts) if t_parts else "Connected to local Odin Reactive Partner Bridge"
 
+    body_app_port = _get_body_attr(content, "data-app-port")
+    body_backend_port = _get_body_attr(content, "data-backend-port")
+    has_ports = bool(body_app_port or body_backend_port)
+    ports_label_parts = []
+    if body_app_port:
+        ports_label_parts.append(f"app :{html_mod.escape(body_app_port)}")
+    if body_backend_port:
+        ports_label_parts.append(f"backend :{html_mod.escape(body_backend_port)}")
+    ports_label = ", ".join(ports_label_parts)
+
+    ticket_hold_btn_html = (
+        '          <button type="button" class="btn" data-odin-top-action="open-resume-modal" style="font-size:0.75rem;padding:0.3rem 0.72rem;border-color:rgba(16,185,129,0.55);background:rgba(16,185,129,0.16);color:var(--emerald);font-weight:700;">▶️ Resume Ticket</button>\n'
+        if is_on_hold
+        else (
+            '          <button type="button" class="btn" data-odin-top-action="open-hold-modal" style="font-size:0.75rem;padding:0.3rem 0.72rem;border-color:rgba(168,85,247,0.5);background:rgba(168,85,247,0.14);color:var(--violet);font-weight:700;">⏸️ Hold Ticket</button>\n'
+            if not (all_ai_done and human_status == "done")
+            else ""
+        )
+    )
+
     banner_parts = []
 
-    # 1. Always-on Live Transcript Telemetry & Staging (:8789) Control Bar + Modal
+    # 1. Always-on Live Transcript Telemetry & Staging (:8789) Control Bar + Modals
     banner_parts.append(
         '      <div id="odin-live-telemetry-bar" style="background:var(--surface-elevated);border:1px solid rgba(56,189,248,0.38);'
         'border-left:4px solid var(--cyan);border-radius:12px;padding:0.65rem 1rem;display:flex;align-items:center;'
@@ -2741,10 +2907,61 @@ def sync_top_banners_in_html(content: str, ledger: dict, telemetry: dict | None 
         f'          <span id="odin-telemetry-detail" style="font-size:0.78rem;color:var(--muted);">{t_detail_html}</span>\n'
         '        </div>\n'
         '        <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">\n'
-        f'          <button type="button" class="btn" data-odin-top-action="toggle-pause" style="font-size:0.75rem;padding:0.3rem 0.65rem;">{t_pause_label}</button>\n'
+        + ticket_hold_btn_html
+        + f'          <button type="button" class="btn" data-odin-top-action="toggle-pause" title="Globally pause or resume all Odin watchers" style="font-size:0.75rem;padding:0.3rem 0.65rem;">{t_pause_label}</button>\n'
         + ('          <button type="button" class="btn" data-odin-top-action="open-staging-modal" style="font-size:0.75rem;padding:0.3rem 0.75rem;border-color:rgba(168,85,247,0.55);background:rgba(168,85,247,0.16);color:var(--violet);font-weight:700;">🧪 Pause &amp; Snapshot to Staging (:8789)</button>\n' if CONFIG["staging"]["available"] else '')
         + '        </div>\n'
         '      </div>\n'
+        '      <dialog id="odin-hold-dialog" closedby="any" aria-labelledby="odin-hold-dialog-title" '
+        'style="max-width:560px;width:92vw;background:var(--surface);color:var(--text);border:1px solid rgba(168,85,247,0.55);border-radius:16px;padding:1.35rem;box-shadow:0 25px 50px rgba(0,0,0,0.45);">\n'
+        '        <style>#odin-hold-dialog::backdrop, #odin-resume-dialog::backdrop { background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(4px); }</style>\n'
+        '        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;margin-bottom:0.75rem;">\n'
+        '          <h3 id="odin-hold-dialog-title" style="margin:0;font-size:1.05rem;color:var(--violet);">⏸️ Put Ticket On Hold</h3>\n'
+        '          <button type="button" class="btn" data-odin-top-action="close-hold-modal" style="padding:0.25rem 0.6rem;">✕ Close</button>\n'
+        '        </div>\n'
+        '        <p style="font-size:0.84rem;color:var(--muted);margin:0 0 0.75rem 0;line-height:1.5;">Stops the armed watcher and parks this ticket in <strong>On Hold</strong> while keeping your git branch, commits, and worktree intact.</p>\n'
+        '        <label for="odin-hold-reason-input" style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:0.35rem;">Hold Reason (optional)</label>\n'
+        '        <textarea id="odin-hold-reason-input" rows="3" placeholder="e.g. Waiting on team design discussion before opening PR..." style="width:100%;background:var(--surface-elevated);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:0.65rem;font-family:inherit;font-size:0.84rem;margin-bottom:0.75rem;"></textarea>\n'
+        '        <label id="odin-hold-retro-wrap" style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.82rem;margin-bottom:0.55rem;cursor:pointer;">\n'
+        '          <input type="checkbox" id="odin-hold-run-retro" style="margin-top:0.2rem;" />\n'
+        '          <span><strong>Run Look-Back (Hlidskjalf) before parking</strong><br><span style="color:var(--muted);font-size:0.76rem;">Wakes the active session with <code>pause_with_retro</code> to log a checkpoint + Mímir deltas without marking Phase 4 done, then parks cleanly.</span></span>\n'
+        '        </label>\n'
+        + (
+            f'        <label style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.82rem;margin-bottom:0.85rem;cursor:pointer;">\n'
+            f'          <input type="checkbox" id="odin-hold-stop-ports" style="margin-top:0.2rem;" />\n'
+            f'          <span><strong>Stop live dev server ports</strong> ({ports_label})</span>\n'
+            f'        </label>\n'
+            if has_ports else ""
+        )
+        + '        <div style="display:flex;justify-content:flex-end;gap:0.5rem;margin-top:0.75rem;">\n'
+        '          <button type="button" class="btn" data-odin-top-action="close-hold-modal">Cancel</button>\n'
+        '          <button type="button" class="btn" data-odin-top-action="confirm-hold-ticket" style="border-color:rgba(168,85,247,0.6);background:rgba(168,85,247,0.2);color:var(--violet);font-weight:700;">⏸️ Confirm Put On Hold</button>\n'
+        '        </div>\n'
+        '      </dialog>\n'
+        '      <dialog id="odin-resume-dialog" closedby="any" aria-labelledby="odin-resume-dialog-title" '
+        'style="max-width:620px;width:92vw;background:var(--surface);color:var(--text);border:1px solid rgba(16,185,129,0.55);border-radius:16px;padding:1.35rem;box-shadow:0 25px 50px rgba(0,0,0,0.45);">\n'
+        '        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;margin-bottom:0.75rem;">\n'
+        '          <h3 id="odin-resume-dialog-title" style="margin:0;font-size:1.05rem;color:var(--emerald);">▶️ Resume Ticket from On Hold</h3>\n'
+        '          <button type="button" class="btn" data-odin-top-action="close-resume-modal" style="padding:0.25rem 0.6rem;">✕ Close</button>\n'
+        '        </div>\n'
+        '        <div id="odin-resume-form-wrap">\n'
+        '          <p style="font-size:0.84rem;color:var(--muted);margin:0 0 0.75rem 0;line-height:1.5;">Clears the On Hold state, restores the preserved phase, and copies a ready-to-paste <code>/odin</code> resume prompt for a fresh session.</p>\n'
+        '          <label for="odin-resume-notes-input" style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:0.35rem;">Team Decision / Resume Notes (optional)</label>\n'
+        '          <textarea id="odin-resume-notes-input" rows="3" placeholder="e.g. Team agreed to proceed with option B; ready to open PR..." style="width:100%;background:var(--surface-elevated);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:0.65rem;font-family:inherit;font-size:0.84rem;margin-bottom:0.85rem;"></textarea>\n'
+        '          <div style="display:flex;justify-content:flex-end;gap:0.5rem;">\n'
+        '            <button type="button" class="btn" data-odin-top-action="close-resume-modal">Cancel</button>\n'
+        '            <button type="button" class="btn" data-odin-top-action="confirm-resume-ticket" style="border-color:rgba(16,185,129,0.6);background:rgba(16,185,129,0.2);color:var(--emerald);font-weight:700;">▶️ Resume &amp; Copy Prompt</button>\n'
+        '          </div>\n'
+        '        </div>\n'
+        '        <div id="odin-resume-prompt-wrap" style="display:none;">\n'
+        '          <p style="font-size:0.84rem;color:var(--emerald);margin:0 0 0.6rem 0;font-weight:600;">✅ Ticket resumed! The <code>/odin</code> resume prompt has been copied to your clipboard:</p>\n'
+        '          <textarea id="odin-resume-prompt-box" readonly style="width:100%;min-height:150px;background:#070b14;color:#38bdf8;border:1px solid #334155;border-radius:10px;padding:0.75rem;font-family:monospace;font-size:0.78rem;line-height:1.45;margin-bottom:0.85rem;"></textarea>\n'
+        '          <div style="display:flex;justify-content:flex-end;gap:0.5rem;">\n'
+        '            <button type="button" class="btn" data-odin-top-action="copy-resume-prompt" style="border-color:var(--cyan);background:rgba(56,189,248,0.18);color:var(--cyan);font-weight:700;">📋 Copy Resume Prompt</button>\n'
+        '            <button type="button" class="btn" data-odin-top-action="close-resume-modal">Done</button>\n'
+        '          </div>\n'
+        '        </div>\n'
+        '      </dialog>\n'
         '      <dialog id="odin-staging-dialog" closedby="any" aria-labelledby="odin-staging-dialog-title" '
         'style="max-width:680px;width:92vw;background:var(--surface);color:var(--text);border:1px solid rgba(168,85,247,0.6);border-radius:16px;padding:1.35rem;box-shadow:0 25px 50px rgba(0,0,0,0.45);">\n'
         '        <style>#odin-staging-dialog::backdrop { background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(4px); }</style>\n'
@@ -2760,6 +2977,30 @@ def sync_top_banners_in_html(content: str, ledger: dict, telemetry: dict | None 
         '        </div>\n'
         '      </dialog>'
     )
+
+    if is_on_hold:
+        hold_reason_esc = html_mod.escape(str(hold_info.get("reason") or "Parked on hold pending further discussion."))
+        held_at_esc = html_mod.escape(str(hold_info.get("held_at") or ""))
+        held_phase_esc = html_mod.escape(str(hold_info.get("held_phase") or ""))
+        meta_bits = []
+        if held_phase_esc:
+            meta_bits.append(f"Preserved phase: <code>{held_phase_esc}</code>")
+        if held_at_esc:
+            meta_bits.append(f"Held at: <code>{held_at_esc}</code>")
+        meta_line = f'<div style="font-size:0.76rem;color:var(--muted);margin-top:0.25rem;">{" &bull; ".join(meta_bits)}</div>' if meta_bits else ""
+        banner_parts.append(
+            '      <div id="odin-on-hold-banner" style="background:linear-gradient(90deg,rgba(168,85,247,0.14),rgba(56,189,248,0.06));'
+            'border:1px solid rgba(168,85,247,0.5);border-left:5px solid var(--violet);border-radius:14px;'
+            'padding:0.9rem 1.2rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.85rem;">\n'
+            '        <div>\n'
+            '          <div style="font-size:0.94rem;font-weight:800;color:var(--violet);">⏸️ Ticket On Hold</div>\n'
+            f'          <div style="font-size:0.86rem;color:var(--text);margin-top:0.2rem;">{hold_reason_esc}</div>\n'
+            f'          {meta_line}\n'
+            '        </div>\n'
+            '        <button type="button" class="btn" data-odin-top-action="open-resume-modal" '
+            'style="border-color:rgba(16,185,129,0.6);background:rgba(16,185,129,0.18);color:var(--emerald);font-weight:700;padding:0.45rem 0.9rem;">▶️ Resume Ticket</button>\n'
+            '      </div>'
+        )
 
     # 2. Phase 1 Huginn Co-Editable Partner Blueprint Banner
     huginn_is_awaiting = huginn_status in ("awaiting_human", "active")
@@ -3163,9 +3404,13 @@ def _mark_open_questions_resolved(content: str) -> str:
 
 
 def update_document_title(content: str) -> str:
+    hold_info = get_ticket_hold_state(content)
     statuses = [_get_section_status(content, k) for k in AI_PHASE_ORDER]
     human_status = _get_section_status(content, "human")
-    if "reject" in statuses or human_status == "reject":
+    if hold_info.get("active"):
+        prefix = "⏸️ [ON HOLD] "
+        badge_cls, badge_txt = "badge-on_hold", "⏸️ ON HOLD"
+    elif "reject" in statuses or human_status == "reject":
         prefix = "🚨 [REJECT] "
         badge_cls, badge_txt = "badge-reject", "🚨 REJECT"
     elif "awaiting_human" in statuses:
@@ -3187,7 +3432,7 @@ def update_document_title(content: str) -> str:
     def _repl(m: re.Match) -> str:
         open_tag, raw_title, close_tag = m.group(1), m.group(2), m.group(3)
         cleaned = re.sub(
-            r"^(?:✅\s*\[DONE\]\s*|👑\s*\[AWAITING SIGN-OFF\]\s*|⚡\s*\[ACTIVE\]\s*|❓\s*\[OPEN QUESTIONS\]\s*|🚨\s*\[REJECT\]\s*|⏳\s*)+",
+            r"^(?:⏸️\s*\[ON HOLD\]\s*|✅\s*\[DONE\]\s*|👑\s*\[AWAITING SIGN-OFF\]\s*|⚡\s*\[ACTIVE\]\s*|❓\s*\[OPEN QUESTIONS\]\s*|🚨\s*\[REJECT\]\s*|⏳\s*)+",
             "",
             raw_title.strip(),
             flags=re.IGNORECASE,
@@ -6702,20 +6947,89 @@ def _process_command(pid: int) -> str:
     return res.stdout.strip() if res.returncode == 0 else ""
 
 
-def cmd_stop_watcher(args: argparse.Namespace) -> int:
-    """Stop an armed wait-for-human watcher, e.g. when the human answered in chat."""
-    try:
-        html_path = _resolve_html_path(args)
-    except ValueError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 1
-    slug = html_path.stem
-    watcher_file = _get_odin_states_dir_for_html(html_path) / f".odin-watcher-{slug}.json"
+def _get_body_attr(content: str, attr: str) -> str:
+    body_m = re.search(r"""<body\b(?:[^>"']|"[^"]*"|'[^']*')*>""", content, re.IGNORECASE)
+    if not body_m:
+        return ""
+    m = re.search(rf'\b{re.escape(attr)}=["\']([^"\']*)["\']', body_m.group(0), re.IGNORECASE)
+    return html_mod.unescape(m.group(1)).strip() if m else ""
+
+
+def _set_body_attr(content: str, attr: str, value: str | None) -> str:
+    body_m = re.search(r"""<body\b(?:[^>"']|"[^"]*"|'[^']*')*>""", content, re.IGNORECASE)
+    if not body_m:
+        return content
+    body_tag = body_m.group(0)
+    if value is None:
+        body_tag = re.sub(rf'\s+\b{re.escape(attr)}=(?:"[^"]*"|\'[^\']*\')', "", body_tag, flags=re.IGNORECASE)
+    else:
+        escaped = html_mod.escape(str(value))
+        if re.search(rf'\b{re.escape(attr)}=(?:"[^"]*"|\'[^\']*\')', body_tag, re.IGNORECASE):
+            body_tag = re.sub(
+                rf'\b{re.escape(attr)}=(?:"[^"]*"|\'[^\']*\')',
+                lambda _m: f'{attr}="{escaped}"',
+                body_tag,
+                flags=re.IGNORECASE,
+            )
+        else:
+            body_tag = body_tag[:-1] + f' {attr}="{escaped}">'
+    return content[: body_m.start()] + body_tag + content[body_m.end() :]
+
+
+def get_ticket_hold_state(content: str, ledger: dict | None = None) -> dict:
+    """Return normalized per-ticket On Hold state from the embedded ledger or <body> attributes."""
+    hold_obj = ledger.get("hold") if isinstance(ledger, dict) and isinstance(ledger.get("hold"), dict) else None
+    if hold_obj is not None:
+        return {
+            "active": bool(hold_obj.get("active")),
+            "reason": str(hold_obj.get("reason") or ""),
+            "held_at": str(hold_obj.get("held_at") or ""),
+            "held_phase": str(hold_obj.get("held_phase") or ""),
+            "held_phase_status": str(hold_obj.get("held_phase_status") or ""),
+            "retro_requested": bool(hold_obj.get("retro_requested")),
+            "resumed_at": str(hold_obj.get("resumed_at") or ""),
+            "resume_notes": str(hold_obj.get("resume_notes") or ""),
+            "history": list(hold_obj.get("history") or []) if isinstance(hold_obj.get("history"), list) else [],
+        }
+    body_flag = _get_body_attr(content, "data-on-hold").lower() == "true"
+    return {
+        "active": body_flag,
+        "reason": _get_body_attr(content, "data-hold-reason") if body_flag else "",
+        "held_at": _get_body_attr(content, "data-held-at") if body_flag else "",
+        "held_phase": _get_body_attr(content, "data-held-phase") if body_flag else "",
+        "held_phase_status": "",
+        "retro_requested": False,
+        "resumed_at": "",
+        "resume_notes": "",
+        "history": [],
+    }
+
+
+def _detect_hold_phase(content: str, explicit_phase: str = "") -> tuple[str, str, str]:
+    """Return (phase_key, section_id, status) for the furthest active/awaiting/non-done phase."""
+    if explicit_phase:
+        pk = PHASE_ALIASES.get(explicit_phase.strip().lower(), "")
+        if pk and pk in PHASE_MAP:
+            sec_id = PHASE_MAP[pk][0]
+            return pk, sec_id, _get_section_status(content, pk)
+    order = ["huginn", "thor", "heimdall", "hlidskjalf", "human"]
+    chosen = ("huginn", PHASE_MAP["huginn"][0], _get_section_status(content, "huginn"))
+    for pk in order:
+        st = _get_section_status(content, pk)
+        if st in ("awaiting_human", "active", "reject"):
+            chosen = (pk, PHASE_MAP[pk][0], st)
+    return chosen
+
+
+def stop_watcher_for_file(html_path: str | Path) -> dict:
+    """Stop an armed wait-for-human watcher for html_path and clean up its heartbeat file."""
+    p = Path(html_path).resolve()
+    slug = p.stem
+    watcher_file = _get_odin_states_dir_for_html(p) / f".odin-watcher-{slug}.json"
     result = {"slug": slug, "stopped": False, "pid": None, "reason": ""}
     if not watcher_file.exists():
         result["reason"] = "no watcher armed"
-        print(json.dumps(result, indent=2))
-        return 0
+        return result
     try:
         data = json.loads(watcher_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -6736,6 +7050,251 @@ def cmd_stop_watcher(args: argparse.Namespace) -> int:
         watcher_file.unlink()
     except OSError:
         pass
+    return result
+
+
+def _stop_port_pids(port_str: str) -> list[int]:
+    """Send SIGTERM to any process listening on port_str (excluding Odin's own server ports)."""
+    stopped: list[int] = []
+    try:
+        port = int(str(port_str).strip())
+    except (TypeError, ValueError):
+        return stopped
+    if port <= 0 or port in (8788, 8789):
+        return stopped
+    for pid in _get_listening_pids_for_port(port):
+        try:
+            os.kill(pid, signal.SIGTERM)
+            stopped.append(pid)
+        except OSError:
+            pass
+    return stopped
+
+
+def build_resume_prompt(
+    html_path: str | Path,
+    content: str,
+    ledger: dict,
+    resume_notes: str = "",
+    hold_info: dict | None = None,
+) -> str:
+    """Build a ready-to-paste /odin resume prompt for a fresh session."""
+    p = Path(html_path).resolve()
+    try:
+        rel_path = os.path.relpath(str(p), AI_DEV_ROOT).replace(os.sep, "/")
+        if rel_path.startswith(".."):
+            rel_path = str(p)
+    except ValueError:
+        rel_path = str(p)
+    branch = _get_body_attr(content, "data-branch")
+    worktree = _get_body_attr(content, "data-worktree")
+    app_port = _get_body_attr(content, "data-app-port")
+    backend_port = _get_body_attr(content, "data-backend-port")
+    h_info = hold_info if isinstance(hold_info, dict) else get_ticket_hold_state(content, ledger)
+    held_phase = h_info.get("held_phase") or _detect_hold_phase(content)[1]
+    held_status = h_info.get("held_phase_status") or ""
+    hold_reason = h_info.get("reason") or ""
+
+    lines = [
+        f"/odin Resume Odin ticket `{p.stem}` from On Hold.",
+        f"- State file: `{rel_path}` (resume this existing file; do not create a new state file)",
+        f"- Preserved phase: `{held_phase}`" + (f" (`{held_status}`)" if held_status else ""),
+    ]
+    if branch:
+        lines.append(f"- Branch: `{branch}`")
+    if worktree:
+        lines.append(f"- Worktree: `{worktree}`")
+    if app_port or backend_port:
+        ports = ", ".join(
+            bit for bit in (f"app :{app_port}" if app_port else "", f"backend :{backend_port}" if backend_port else "") if bit
+        )
+        lines.append(f"- Ports: {ports}")
+    if hold_reason:
+        lines.append(f"- Previous hold reason: {hold_reason}")
+    if resume_notes:
+        lines.append(f"- Team decision / resume notes: {resume_notes}")
+    lines.append(
+        "Check `git status` in the worktree, review the state file and timeline, and continue from the preserved phase."
+    )
+    return "\n".join(lines)
+
+
+def hold_ticket(
+    html_path: str | Path,
+    reason: str = "",
+    stop_ports: bool = False,
+    phase: str = "",
+    retro_requested: bool = False,
+) -> dict:
+    """Park an Odin ticket in the per-ticket On Hold state, stopping its armed watcher."""
+    p = Path(html_path).resolve()
+    if not p.exists():
+        raise FileNotFoundError(f"State file not found: {p}")
+
+    watcher_res = stop_watcher_for_file(p)
+    content = p.read_text(encoding="utf-8")
+    ledger = extract_ledger(content, str(p))
+    phase_key, sec_id, phase_status = _detect_hold_phase(content, phase)
+    now = now_iso()
+
+    prev_hold = get_ticket_hold_state(content, ledger)
+    history = list(prev_hold.get("history") or [])
+    history.append({
+        "action": "hold",
+        "at": now,
+        "reason": reason.strip(),
+        "phase": sec_id,
+        "phase_status": phase_status,
+        "retro_requested": bool(retro_requested),
+    })
+    ledger["hold"] = {
+        "active": True,
+        "reason": reason.strip(),
+        "held_at": now,
+        "held_phase": sec_id,
+        "held_phase_status": phase_status,
+        "retro_requested": bool(retro_requested),
+        "resumed_at": "",
+        "resume_notes": "",
+        "history": history,
+    }
+
+    stopped_ports: list[str] = []
+    if stop_ports:
+        for port_attr in ("data-app-port", "data-backend-port"):
+            port_val = _get_body_attr(content, port_attr)
+            if port_val and _stop_port_pids(port_val):
+                stopped_ports.append(port_val)
+
+    content = _set_body_attr(content, "data-on-hold", "true")
+    content = _set_body_attr(content, "data-hold-reason", reason.strip() or "On hold")
+    content = _set_body_attr(content, "data-held-at", now)
+    content = _set_body_attr(content, "data-held-phase", sec_id)
+    content = save_ledger_into_html(content, ledger)
+    content = update_document_title(content)
+    content = sync_top_banners_in_html(content, ledger)
+    p.write_text(content, encoding="utf-8")
+
+    log_text = f"⏸️ Put On Hold: {reason.strip()}" if reason.strip() else "⏸️ Put On Hold"
+    log_progress(p, "decision", log_text, phase_key=phase_key)
+
+    return {
+        "ok": True,
+        "slug": p.stem,
+        "file": str(p),
+        "onHold": True,
+        "reason": reason.strip(),
+        "heldAt": now,
+        "heldPhase": sec_id,
+        "heldPhaseStatus": phase_status,
+        "watcherResult": watcher_res,
+        "stoppedPorts": stopped_ports,
+    }
+
+
+def resume_ticket(html_path: str | Path, notes: str = "") -> dict:
+    """Clear a ticket's On Hold state, restore its preserved phase, and return a /odin resume prompt."""
+    p = Path(html_path).resolve()
+    if not p.exists():
+        raise FileNotFoundError(f"State file not found: {p}")
+
+    content = p.read_text(encoding="utf-8")
+    ledger = extract_ledger(content, str(p))
+    prev_hold = get_ticket_hold_state(content, ledger)
+    now = now_iso()
+
+    held_phase = prev_hold.get("held_phase") or _detect_hold_phase(content)[1]
+    phase_key = PHASE_ALIASES.get(held_phase.lower(), "") or _detect_hold_phase(content)[0]
+    history = list(prev_hold.get("history") or [])
+    history.append({
+        "action": "resume",
+        "at": now,
+        "notes": notes.strip(),
+        "phase": held_phase,
+    })
+
+    resume_prompt = build_resume_prompt(p, content, ledger, resume_notes=notes.strip(), hold_info=prev_hold)
+
+    ledger["hold"] = {
+        "active": False,
+        "reason": prev_hold.get("reason") or "",
+        "held_at": prev_hold.get("held_at") or "",
+        "held_phase": held_phase,
+        "held_phase_status": prev_hold.get("held_phase_status") or "",
+        "retro_requested": False,
+        "resumed_at": now,
+        "resume_notes": notes.strip(),
+        "history": history,
+    }
+
+    content = _set_body_attr(content, "data-on-hold", None)
+    content = _set_body_attr(content, "data-hold-reason", None)
+    content = _set_body_attr(content, "data-held-at", None)
+    content = _set_body_attr(content, "data-held-phase", None)
+    content = save_ledger_into_html(content, ledger)
+    content = update_document_title(content)
+    content = sync_top_banners_in_html(content, ledger)
+    p.write_text(content, encoding="utf-8")
+
+    log_text = f"▶️ Resumed from On Hold: {notes.strip()}" if notes.strip() else "▶️ Resumed from On Hold"
+    log_progress(p, "decision", log_text, phase_key=phase_key)
+
+    return {
+        "ok": True,
+        "slug": p.stem,
+        "file": str(p),
+        "onHold": False,
+        "resumedAt": now,
+        "heldPhase": held_phase,
+        "resumeNotes": notes.strip(),
+        "resumePrompt": resume_prompt,
+    }
+
+
+def cmd_hold(args: argparse.Namespace) -> int:
+    try:
+        html_path = _resolve_html_path(args)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    if not html_path.exists():
+        print(f"Error: File not found: {html_path}", file=sys.stderr)
+        return 1
+    res = hold_ticket(
+        html_path,
+        reason=getattr(args, "reason", "") or "",
+        stop_ports=bool(getattr(args, "stop_ports", False)),
+        phase=getattr(args, "phase", "") or "",
+    )
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_resume(args: argparse.Namespace) -> int:
+    try:
+        html_path = _resolve_html_path(args)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    if not html_path.exists():
+        print(f"Error: File not found: {html_path}", file=sys.stderr)
+        return 1
+    res = resume_ticket(
+        html_path,
+        notes=getattr(args, "notes", "") or "",
+    )
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_stop_watcher(args: argparse.Namespace) -> int:
+    """Stop an armed wait-for-human watcher, e.g. when the human answered in chat."""
+    try:
+        html_path = _resolve_html_path(args)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    result = stop_watcher_for_file(html_path)
     print(json.dumps(result, indent=2))
     return 0
 
@@ -7513,6 +8072,20 @@ def build_parser() -> argparse.ArgumentParser:
     sw.add_argument("--file", help="Path to odin-states/<slug>.html")
     sw.set_defaults(func=cmd_stop_watcher)
 
+    hl = sub.add_parser("hold", help="Put an Odin ticket On Hold (stops watcher, keeps branch/worktree, optionally stops live dev ports)")
+    hl.add_argument("html_file", nargs="?", help="Path to odin-states/<slug>.html")
+    hl.add_argument("--file", help="Path to odin-states/<slug>.html")
+    hl.add_argument("--reason", default="", help="Reason the ticket is being put on hold")
+    hl.add_argument("--phase", default="", help="Optional phase override to record as the preserved phase")
+    hl.add_argument("--stop-ports", dest="stop_ports", action="store_true", help="Stop any live dev server processes on the ticket's app/backend ports")
+    hl.set_defaults(func=cmd_hold)
+
+    rs = sub.add_parser("resume", help="Resume an On Hold Odin ticket and print a ready-to-paste /odin resume prompt")
+    rs.add_argument("html_file", nargs="?", help="Path to odin-states/<slug>.html")
+    rs.add_argument("--file", help="Path to odin-states/<slug>.html")
+    rs.add_argument("--notes", default="", help="Optional team decision or resume notes")
+    rs.set_defaults(func=cmd_resume)
+
     ss = sub.add_parser("snapshot-staging", help="Pause live watchers, snapshot the Odin repo & odin-states/ into the staging worktree, and launch :8789")
     ss.add_argument("--file", default="", help="Active state file relative path (e.g. odin-states/<slug>.html)")
     ss.add_argument("--repo-dir", dest="repo_dir", default=ODIN_REPO_DIR, help="Source Odin repo directory")
@@ -7534,7 +8107,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 # Commands that rewrite a state file hold its lock, so concurrent hook writes aren't lost.
-LOCKED_COMMANDS = {"update-phase", "log", "set-env", "step-back", "propose-delta", "refresh-diff"}
+LOCKED_COMMANDS = {"update-phase", "log", "set-env", "step-back", "propose-delta", "refresh-diff", "hold", "resume"}
 
 
 def run_command(parsed_args: argparse.Namespace) -> int:
